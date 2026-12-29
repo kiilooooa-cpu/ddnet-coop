@@ -1,0 +1,908 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>DDNet Coop Linear</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none}
+body{overflow:hidden;background:#68a8e8;font-family:system-ui,-apple-system,sans-serif;color:#fff}
+canvas{display:block;width:100vw;height:100vh}
+#gearBtn{position:fixed;top:12px;right:12px;z-index:30;background:rgba(20,28,40,.85);border:2px solid rgba(255,255,255,.3);color:#fff;border-radius:12px;padding:8px 14px;font-size:15px;font-weight:700;cursor:pointer}
+#hudWeapons{position:fixed;top:12px;left:12px;z-index:20;display:flex;gap:8px;align-items:center}
+.wSlot{background:rgba(20,28,40,.75);border:2px solid rgba(255,255,255,.25);border-radius:10px;padding:6px 12px;font-weight:700;font-size:14px;cursor:pointer}
+.wSlot.active{border-color:#ffd54f;background:rgba(255,213,79,.25)}
+#voteBox{display:none;position:fixed;top:62px;left:50%;transform:translateX(-50%);z-index:25;background:rgba(15,23,36,.92);border:2px solid #4fc3f7;border-radius:14px;padding:12px 18px;text-align:center;min-width:260px}
+#voteBox button{margin:8px 6px 0;padding:6px 14px;border:none;border-radius:8px;font-weight:700;cursor:pointer}
+#vYes{background:#66bb6a;color:#08200a}
+#vNo{background:#ef5350;color:#fff}
+#menuPanel{display:none;position:fixed;top:56px;right:12px;z-index:35;width:320px;max-height:84vh;overflow-y:auto;background:rgba(16,22,34,.95);border:2px solid rgba(255,255,255,.25);border-radius:16px;padding:14px}
+.sec{margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid rgba(255,255,255,.12)}
+.sec h4{font-size:13px;color:#90caf9;margin-bottom:6px;text-transform:uppercase}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px}
+input[type=text],select{background:#0d131f;border:1px solid #455a75;color:#fff;border-radius:8px;padding:6px 8px;font-size:13px}
+.btn{background:#2979ff;border:none;color:#fff;padding:7px 11px;border-radius:8px;font-weight:700;font-size:13px;cursor:pointer}
+.btn.secBtn{background:#37474f}
+.skinChip{width:34px;height:34px;border-radius:50%;border:2px solid #fff;cursor:pointer}
+#emoteWheel{display:none;position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.35);align-items:center;justify-content:center}
+#emoteGrid{display:grid;grid-template-columns:repeat(3,86px);gap:10px;background:rgba(18,25,38,.95);padding:16px;border-radius:20px;border:2px solid #4fc3f7}
+.emBtn{height:64px;border-radius:12px;border:1px solid rgba(255,255,255,.2);background:#1b263b;color:#fff;font-size:13px;font-weight:700;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center}
+#touchUI{display:none;position:fixed;inset:0;z-index:15;pointer-events:none}
+.tCtrl{position:fixed;pointer-events:auto;border-radius:50%;background:rgba(255,255,255,.16);border:2px solid rgba(255,255,255,.4);display:flex;align-items:center;justify-content:center;font-weight:800;color:#fff;touch-action:none}
+.tKnob{width:42%;height:42%;border-radius:50%;background:rgba(255,255,255,.65);pointer-events:none}
+#editBanner{display:none;position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:36;background:#ff9800;color:#111;padding:6px 14px;border-radius:10px;font-weight:800;font-size:13px}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hudWeapons">
+  <div class="wSlot active" id="slotHammer" onclick="pickWeapon('hammer')">1 🔨 Молот (ЛКМ)</div>
+  <div class="wSlot" id="slotGun" onclick="pickWeapon('gun')">2 🔫 Пистолет (ЛКМ)</div>
+  <div class="wSlot" onclick="socket.emit('respawn')">R ↺ Респавн</div>
+</div>
+
+<button id="gearBtn" onclick="toggleMenu()">⚙️ Меню</button>
+<div id="editBanner">Режим правки кнопок: перетаскивай стики</div>
+
+<div id="voteBox">
+  <div id="voteText">Новая карта?</div>
+  <button id="vYes" onclick="socket.emit('castVote',true)">F1 Да</button>
+  <button id="vNo" onclick="socket.emit('castVote',false)">F2 Нет</button>
+</div>
+
+<div id="menuPanel">
+  <div class="sec">
+    <h4>Профиль и скин Ти</h4>
+    <div class="row">
+      <input type="text" id="nameInp" placeholder="Никнейм" maxlength="16" style="flex:1">
+      <button class="btn" onclick="saveProfile()">ОК</button>
+    </div>
+    <div class="row" id="skinPresets"></div>
+    <div class="row">
+      <select id="eyeSel" onchange="saveProfile()">
+        <option value="normal">Глаза: Обычные</option>
+        <option value="happy">Глаза: Весёлые</option>
+        <option value="angry">Глаза: Злые</option>
+        <option value="surprise">Глаза: Удивлённые</option>
+      </select>
+    </div>
+    <div class="row">
+      <label class="btn secBtn" style="font-size:12px">📁 Скин PNG (Teedata)
+        <input type="file" accept="image/png" hidden onchange="loadTeedataPng(event)">
+      </label>
+      <button class="btn secBtn" style="font-size:12px" onclick="clearCustomPng()">Сброс PNG</button>
+    </div>
+  </div>
+
+  <div class="sec">
+    <h4>Управление и iPad</h4>
+    <div class="row">
+      <select id="ctrlMode" onchange="applyCtrlMode()">
+        <option value="auto">Авто (ПК / iPad)</option>
+        <option value="pc">ПК (Клавиатура + Мышь)</option>
+        <option value="touch">iPad (Сенсорные стики)</option>
+      </select>
+    </div>
+    <div class="row" style="font-size:12px">Чувствительность: <span id="sensVal">1.0</span>
+      <input type="range" id="sensSlider" min="0.4" max="2.5" step="0.1" value="1.0" oninput="updateSens(this.value)">
+    </div>
+    <div class="row">
+      <button class="btn secBtn" id="editBtn" onclick="toggleEditLayout()">✋ Двигать кнопки</button>
+    </div>
+    <div class="row" style="font-size:12px">Размер кнопок:
+      <input type="range" id="scaleSlider" min="0.6" max="1.6" step="0.1" value="1.0" oninput="updateTouchScale(this.value)">
+    </div>
+  </div>
+
+  <div class="sec" style="border:none;margin:0;padding:0">
+    <h4>Генератор новой карты</h4>
+    <div class="row">
+      <select id="mapLen">
+        <option value="short">Длина: Короткая</option>
+        <option value="medium" selected>Длина: Средняя</option>
+        <option value="long">Длина: Длинная</option>
+      </select>
+      <select id="mapDiff">
+        <option value="easy">Сложность: Лёгкая</option>
+        <option value="normal" selected>Сложность: Норма</option>
+        <option value="hard">Сложность: Сложная</option>
+      </select>
+    </div>
+    <div class="row">
+      <button class="btn" style="width:100%" onclick="proposeNewMap()">🗳 Предложить новую карту</button>
+    </div>
+  </div>
+</div>
+
+<div id="emoteWheel" onclick="closeEmoteWheel()">
+  <div id="emoteGrid" onclick="event.stopPropagation()">
+    <button class="emBtn" onclick="sendEmote('happy')">😄<span>Весёлый</span></button>
+    <button class="emBtn" onclick="sendEmote('angry')">😠<span>Злой</span></button>
+    <button class="emBtn" onclick="sendEmote('sad')">😢<span>Грустный</span></button>
+    <button class="emBtn" onclick="sendEmote('surprise')">😲<span>Шок</span></button>
+    <button class="emBtn" onclick="sendEmote('love')">😍<span>Сердечки</span></button>
+    <button class="emBtn" onclick="closeEmoteWheel()">✖<span>Закрыть</span></button>
+  </div>
+</div>
+
+<div id="touchUI">
+  <div class="tCtrl" id="joyMove" data-key="move"><div class="tKnob" id="knobMove"></div></div>
+  <div class="tCtrl" id="joyAim" data-key="aim"><div class="tKnob" id="knobAim"></div></div>
+  <div class="tCtrl" id="btnJump" data-key="jump">JUMP</div>
+  <div class="tCtrl" id="btnAtk" data-key="atk">ATK</div>
+  <div class="tCtrl" id="btnSwap" data-key="swap">🔄</div>
+  <div class="tCtrl" id="btnEmote" data-key="emote">😊</div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const socket = io({ transports: ['websocket', 'polling'] });
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+let myId = null;
+let mapData = null;
+let phys = { GRAVITY:1750, MAX_SPEED_GROUND:460, MAX_SPEED_AIR:340, ACCEL_GROUND:5200, ACCEL_AIR:2600, FRICTION_GROUND:0.62, FRICTION_AIR:0.96, JUMP_IMPULSE:-650, DOUBLE_JUMP_IMPULSE:-600, HOOK_PULL_ACCEL:2700, HOOK_PLAYER_PULL:2200 };
+let players = {};
+let renderPlayers = {};
+let bullets = [];
+let particles = [];
+let skinImages = {};
+
+let local = { x: 180, y: 600, vx: 0, vy: 0, grounded: false, jumpsLeft: 2, ignoreServerUntil: 0, walkPhase: 0, swingTimer: 0 };
+let keys = { left: false, right: false };
+let mouse = { x: 0, y: 0, hookDown: false };
+let cam = { x: 0, y: 0 };
+let sens = 1.0;
+let editLayout = false;
+
+const PRESETS = [
+  { preset:'default', bodyColor:'#56c242', feetColor:'#3a8c2a', eyes:'normal' },
+  { preset:'blue', bodyColor:'#3b9eff', feetColor:'#1f65b5', eyes:'normal' },
+  { preset:'pinky', bodyColor:'#ff6eb4', feetColor:'#b83b7a', eyes:'happy' },
+  { preset:'gold', bodyColor:'#ffca28', feetColor:'#c79100', eyes:'angry' }
+];
+let mySkin = { ...PRESETS[0], customDataUrl: null };
+
+function resize() { canvas.width = innerWidth; canvas.height = innerHeight; }
+window.addEventListener('resize', resize); resize();
+
+const presetBox = document.getElementById('skinPresets');
+PRESETS.forEach(p => {
+  const d = document.createElement('div');
+  d.className = 'skinChip';
+  d.style.background = p.bodyColor;
+  d.onclick = () => { mySkin = { ...p, customDataUrl: null }; document.getElementById('eyeSel').value = p.eyes; saveProfile(); };
+  presetBox.appendChild(d);
+});
+
+function toggleMenu() {
+  const m = document.getElementById('menuPanel');
+  m.style.display = m.style.display === 'block' ? 'none' : 'block';
+}
+function openEmoteWheel() { document.getElementById('emoteWheel').style.display = 'flex'; }
+function closeEmoteWheel() { document.getElementById('emoteWheel').style.display = 'none'; }
+function sendEmote(e) { socket.emit('emote', e); closeEmoteWheel(); }
+
+function saveProfile() {
+  mySkin.eyes = document.getElementById('eyeSel').value;
+  socket.emit('updateProfile', { name: document.getElementById('nameInp').value, skin: mySkin });
+}
+
+function loadTeedataPng(ev) {
+  const file = ev.target.files[0];
+  if (!file) return;
+  const r = new FileReader();
+  r.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 128;
+      c.getContext('2d').drawImage(img, 0, 0, 256, 128);
+      mySkin.customDataUrl = c.toDataURL('image/png');
+      saveProfile();
+    };
+    img.src = r.result;
+  };
+  r.readAsDataURL(file);
+}
+function clearCustomPng() { mySkin.customDataUrl = null; saveProfile(); }
+
+function pickWeapon(w) {
+  socket.emit('selectWeapon', w);
+  if (players[myId]) players[myId].weapon = w;
+  document.getElementById('slotHammer').classList.toggle('active', w === 'hammer');
+  document.getElementById('slotGun').classList.toggle('active', w === 'gun');
+}
+
+function proposeNewMap() {
+  socket.emit('proposeMap', {
+    lengthMode: document.getElementById('mapLen').value,
+    diffMode: document.getElementById('mapDiff').value
+  });
+  toggleMenu();
+}
+
+function getAimAngle() {
+  if (isTouchActive()) return aimStickAngle;
+  const wx = mouse.x + cam.x;
+  const wy = mouse.y + cam.y;
+  return Math.atan2(wy - local.y, wx - local.x);
+}
+
+function doLocalJump() {
+  const me = players[myId];
+  if (!me || me.freezeTimer > 0) return;
+  if (local.grounded) {
+    local.vy = phys.JUMP_IMPULSE;
+    local.grounded = false;
+    local.jumpsLeft = 1;
+    local.ignoreServerUntil = performance.now() + 140;
+    spawnDust(local.x, local.y + 17, 7);
+    socket.emit('jumpOnce');
+  } else if (local.jumpsLeft > 0) {
+    local.vy = phys.DOUBLE_JUMP_IMPULSE;
+    local.jumpsLeft--;
+    local.ignoreServerUntil = performance.now() + 140;
+    spawnRing(local.x, local.y + 17, '#ffffff');
+    socket.emit('jumpOnce');
+  }
+}
+
+function doLocalAttack() {
+  const me = players[myId];
+  if (!me || me.freezeTimer > 0) return;
+  const ang = getAimAngle();
+  local.swingTimer = 0.22;
+  socket.emit('attackOnce', ang);
+}
+
+// Клавиатура (только одиночные срабатывания без e.repeat)
+window.addEventListener('keydown', e => {
+  if (document.activeElement.tagName === 'INPUT') return;
+  if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = true;
+  if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = true;
+  if (!e.repeat) {
+    if (e.code === 'Space' || e.code === 'KeyW' || e.code === 'ArrowUp') { e.preventDefault(); doLocalJump(); }
+    if (e.code === 'Digit1') pickWeapon('hammer');
+    if (e.code === 'Digit2') pickWeapon('gun');
+    if (e.code === 'KeyT') openEmoteWheel();
+    if (e.code === 'KeyR') socket.emit('respawn');
+    if (e.code === 'F1') { e.preventDefault(); socket.emit('castVote', true); }
+    if (e.code === 'F2') { e.preventDefault(); socket.emit('castVote', false); }
+  }
+});
+window.addEventListener('keyup', e => {
+  if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = false;
+  if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = false;
+});
+
+// Мышь: ЛКМ = оружие (одиночный клик), ПКМ = хук
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('mousemove', e => {
+  mouse.x = (e.clientX - canvas.width / 2) * sens + canvas.width / 2;
+  mouse.y = (e.clientY - canvas.height / 2) * sens + canvas.height / 2;
+});
+canvas.addEventListener('mousedown', e => {
+  if (editLayout) return;
+  if (e.button === 0) {
+    doLocalAttack();
+  } else if (e.button === 2) {
+    mouse.hookDown = true;
+    socket.emit('hookAction', { active: true, angle: getAimAngle() });
+  }
+});
+window.addEventListener('mouseup', e => {
+  if (e.button === 2 && mouse.hookDown) {
+    mouse.hookDown = false;
+    socket.emit('hookAction', { active: false });
+  }
+});
+window.addEventListener('wheel', e => {
+  const me = players[myId];
+  if (!me) return;
+  pickWeapon(me.weapon === 'hammer' ? 'gun' : 'hammer');
+});
+
+// Сенсорное управление и редактор раскладки для iPad
+const defaultLayout = {
+  scale: 1.0,
+  joyMove: { x: 85, y: -115, size: 120 },
+  joyAim: { x: -165, y: -115, size: 120 },
+  btnJump: { x: -85, y: -230, size: 74 },
+  btnAtk: { x: -85, y: -115, size: 74 },
+  btnSwap: { x: -175, y: -230, size: 58 },
+  btnEmote: { x: 85, y: -235, size: 56 }
+};
+let touchLayout = JSON.parse(localStorage.getItem('ddnet_touch_layout') || 'null') || defaultLayout;
+let aimStickAngle = 0;
+
+function isTouchActive() {
+  const m = document.getElementById('ctrlMode').value;
+  if (m === 'touch') return true;
+  if (m === 'pc') return false;
+  return ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+}
+
+function applyCtrlMode() {
+  document.getElementById('touchUI').style.display = isTouchActive() ? 'block' : 'none';
+  renderTouchPositions();
+}
+
+function renderTouchPositions() {
+  const sc = touchLayout.scale || 1.0;
+  document.getElementById('scaleSlider').value = sc;
+  ['joyMove','joyAim','btnJump','btnAtk','btnSwap','btnEmote'].forEach(id => {
+    const el = document.getElementById(id);
+    const cfg = touchLayout[id];
+    const sz = cfg.size * sc;
+    el.style.width = sz + 'px';
+    el.style.height = sz + 'px';
+    el.style.left = (cfg.x >= 0 ? cfg.x : innerWidth + cfg.x - sz) + 'px';
+    el.style.top = (cfg.y >= 0 ? cfg.y : innerHeight + cfg.y - sz) + 'px';
+  });
+}
+
+function updateSens(v) { sens = parseFloat(v); document.getElementById('sensVal').textContent = sens.toFixed(1); }
+function updateTouchScale(v) {
+  touchLayout.scale = parseFloat(v);
+  localStorage.setItem('ddnet_touch_layout', JSON.stringify(touchLayout));
+  renderTouchPositions();
+}
+function toggleEditLayout() {
+  editLayout = !editLayout;
+  document.getElementById('editBanner').style.display = editLayout ? 'block' : 'none';
+  document.getElementById('editBtn').textContent = editLayout ? '✅ Сохранить кнопки' : '✋ Двигать кнопки';
+  if (editLayout) document.getElementById('touchUI').style.display = 'block';
+  else applyCtrlMode();
+}
+
+['joyMove','joyAim','btnJump','btnAtk','btnSwap','btnEmote'].forEach(id => {
+  const el = document.getElementById(id);
+  el.addEventListener('touchstart', e => {
+    e.preventDefault();
+    const t = e.changedTouches[0];
+    if (editLayout) {
+      el.dataset.dragId = t.identifier;
+      el.dataset.ox = t.clientX - el.offsetLeft;
+      el.dataset.oy = t.clientY - el.offsetTop;
+      return;
+    }
+    if (id === 'btnJump') doLocalJump();
+    if (id === 'btnAtk') doLocalAttack();
+    if (id === 'btnSwap') pickWeapon(players[myId]?.weapon === 'hammer' ? 'gun' : 'hammer');
+    if (id === 'btnEmote') openEmoteWheel();
+    if (id === 'joyAim') {
+      updateStick(el, document.getElementById('knobAim'), t, true);
+      socket.emit('hookAction', { active: true, angle: aimStickAngle });
+    }
+    if (id === 'joyMove') updateStick(el, document.getElementById('knobMove'), t, false);
+  }, { passive: false });
+
+  el.addEventListener('touchmove', e => {
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+      if (editLayout && String(t.identifier) === el.dataset.dragId) {
+        const nx = t.clientX - parseFloat(el.dataset.ox);
+        const ny = t.clientY - parseFloat(el.dataset.oy);
+        el.style.left = nx + 'px';
+        el.style.top = ny + 'px';
+        const sz = el.offsetWidth;
+        touchLayout[id].x = nx < innerWidth / 2 ? nx : nx + sz - innerWidth;
+        touchLayout[id].y = ny < innerHeight / 2 ? ny : ny + sz - innerHeight;
+        localStorage.setItem('ddnet_touch_layout', JSON.stringify(touchLayout));
+        return;
+      }
+      if (!editLayout && id === 'joyMove') updateStick(el, document.getElementById('knobMove'), t, false);
+      if (!editLayout && id === 'joyAim') updateStick(el, document.getElementById('knobAim'), t, true);
+    }
+  }, { passive: false });
+
+  el.addEventListener('touchend', e => {
+    if (editLayout) return;
+    if (id === 'joyMove') {
+      keys.left = false; keys.right = false;
+      document.getElementById('knobMove').style.transform = 'translate(0,0)';
+    }
+    if (id === 'joyAim') {
+      document.getElementById('knobAim').style.transform = 'translate(0,0)';
+      socket.emit('hookAction', { active: false });
+    }
+  });
+});
+
+function updateStick(el, knob, touch, isAim) {
+  const r = el.getBoundingClientRect();
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  let dx = (touch.clientX - cx) * sens;
+  let dy = (touch.clientY - cy) * sens;
+  const maxR = r.width * 0.36;
+  const d = Math.hypot(dx, dy);
+  if (d > maxR) { dx = dx / d * maxR; dy = dy / d * maxR; }
+  knob.style.transform = `translate(${dx}px,${dy}px)`;
+  if (isAim) {
+    if (d > 8) aimStickAngle = Math.atan2(dy, dx);
+  } else {
+    keys.left = dx < -12;
+    keys.right = dx > 12;
+  }
+}
+
+// Сетевые события
+socket.on('init', data => {
+  myId = data.id;
+  mapData = data.map;
+  phys = data.phys || phys;
+  players = data.players;
+  if (players[myId]) {
+    local.x = players[myId].x;
+    local.y = players[myId].y;
+    document.getElementById('nameInp').value = players[myId].name;
+  }
+  updateVoteUI(data.vote);
+  applyCtrlMode();
+});
+
+socket.on('playerJoined', p => { players[p.id] = p; });
+socket.on('playerLeft', id => { delete players[id]; delete renderPlayers[id]; });
+socket.on('profileUpdated', d => {
+  if (players[d.id]) { players[d.id].name = d.name; players[d.id].skin = d.skin; }
+});
+socket.on('mapChanged', d => {
+  mapData = d.map;
+  players = d.players;
+  if (players[myId]) { local.x = players[myId].x; local.y = players[myId].y; local.vx = 0; local.vy = 0; }
+  particles = [];
+});
+socket.on('voteUpdate', updateVoteUI);
+
+function updateVoteUI(v) {
+  const box = document.getElementById('voteBox');
+  if (!v) { box.style.display = 'none'; return; }
+  box.style.display = 'block';
+  document.getElementById('voteText').textContent = `Новая карта (${v.lengthMode}, ${v.diffMode}) от ${v.proposerName}?`;
+}
+
+socket.on('state', st => {
+  bullets = st.bullets || [];
+  for (const id in st.players) {
+    const sp = st.players[id];
+    players[id] = sp;
+    if (id === myId) {
+      if (performance.now() > local.ignoreServerUntil) {
+        const err = Math.hypot(sp.x - local.x, sp.y - local.y);
+        if (err > 110 || sp.freezeTimer > 0) {
+          local.x = sp.x; local.y = sp.y; local.vx = sp.vx; local.vy = sp.vy;
+        } else {
+          local.x += (sp.x - local.x) * 0.25;
+          local.y += (sp.y - local.y) * 0.25;
+        }
+      }
+      local.grounded = sp.grounded;
+      local.jumpsLeft = sp.jumpsLeft;
+    } else {
+      if (!renderPlayers[id]) renderPlayers[id] = { x: sp.x, y: sp.y, walkPhase: 0 };
+    }
+  }
+});
+
+socket.on('fx', f => {
+  if (f.type === 'jump') spawnDust(f.x, f.y, 6);
+  if (f.type === 'double_jump') spawnRing(f.x, f.y, '#e0f7fa');
+  if (f.type === 'hammer') {
+    spawnRing(f.x, f.y, '#ffd54f');
+    if (f.ownerId && renderPlayers[f.ownerId]) renderPlayers[f.ownerId].swingTimer = 0.22;
+  }
+  if (f.type === 'unfreeze') spawnBurst(f.x, f.y, '#80deea', 14);
+  if (f.type === 'freeze') spawnBurst(f.x, f.y, '#29b6f6', 10);
+  if (f.type === 'hook_hit' || f.type === 'bullet_hit') spawnBurst(f.x, f.y, '#fff59d', 6);
+  if (f.type === 'finish') spawnBurst(f.x, f.y, '#ffeb3b', 28);
+});
+
+function spawnDust(x, y, n) {
+  for (let i = 0; i < n; i++) particles.push({ x, y, vx:(Math.random()-0.5)*140, vy:-Math.random()*90, life:0.35, max:0.35, r:4+Math.random()*3, col:'rgba(255,255,255,0.75)', ring:false });
+}
+function spawnBurst(x, y, col, n) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random()*Math.PI*2, s = 60+Math.random()*180;
+    particles.push({ x, y, vx:Math.cos(a)*s, vy:Math.sin(a)*s, life:0.45, max:0.45, r:3+Math.random()*3, col, ring:false });
+  }
+}
+function spawnRing(x, y, col) {
+  particles.push({ x, y, vx:0, vy:0, life:0.25, max:0.25, r:12, col, ring:true });
+}
+
+// Локальная физика предсказания для мгновенного отклика
+function stepLocal(dt) {
+  const me = players[myId];
+  if (!me || !mapData) return;
+  const ts = mapData.tileSize, R = 17;
+  const moveDir = me.freezeTimer > 0 ? 0 : ((keys.right ? 1 : 0) - (keys.left ? 1 : 0));
+
+  if (moveDir !== 0) {
+    const acc = local.grounded ? phys.ACCEL_GROUND : phys.ACCEL_AIR;
+    const maxS = local.grounded ? phys.MAX_SPEED_GROUND : phys.MAX_SPEED_AIR;
+    local.vx += moveDir * acc * dt;
+    if (Math.abs(local.vx) > maxS && Math.sign(local.vx) === moveDir) local.vx = moveDir * maxS;
+    local.walkPhase += dt * 14;
+  } else {
+    if (local.grounded) {
+      local.vx *= phys.FRICTION_GROUND;
+      if (Math.abs(local.vx) < 12) local.vx = 0;
+    } else {
+      local.vx *= phys.FRICTION_AIR;
+    }
+  }
+
+  local.vy += phys.GRAVITY * dt;
+  if (local.vy > 1300) local.vy = 1300;
+
+  if (me.hook && me.hook.state === 'hooked_wall') {
+    const dx = me.hook.x - local.x, dy = me.hook.y - local.y;
+    const d = Math.hypot(dx, dy);
+    if (d > 36) {
+      local.vx += (dx / d) * phys.HOOK_PULL_ACCEL * dt;
+      local.vy += (dy / d) * phys.HOOK_PULL_ACCEL * dt;
+      local.vx *= 0.96; local.vy *= 0.96;
+    }
+  }
+
+  local.x += local.vx * dt;
+  const minR = Math.floor((local.y - R + 3) / ts), maxR = Math.floor((local.y + R - 3) / ts);
+  if (local.vx > 0) {
+    const rc = Math.floor((local.x + R) / ts);
+    for (let r = minR; r <= maxR; r++) if (mapData.grid[r]?.[rc] === 1 || mapData.grid[r]?.[rc] === 4) { local.x = rc * ts - R; local.vx = 0; }
+  } else if (local.vx < 0) {
+    const lc = Math.floor((local.x - R) / ts);
+    for (let r = minR; r <= maxR; r++) if (mapData.grid[r]?.[rc] === 1 || mapData.grid[r]?.[lc] === 4) { local.x = (lc + 1) * ts + R; local.vx = 0; }
+  }
+
+  local.y += local.vy * dt;
+  const minC = Math.floor((local.x - R + 3) / ts), maxC = Math.floor((local.x + R - 3) / ts);
+  if (local.vy >= 0) {
+    const br = Math.floor((local.y + R) / ts);
+    for (let c = minC; c <= maxC; c++) if (mapData.grid[br]?.[c] === 1 || mapData.grid[br]?.[c] === 4) { local.y = br * ts - R; local.vy = 0; local.grounded = true; local.jumpsLeft = 2; }
+  } else {
+    const tr = Math.floor((local.y - R) / ts);
+    for (let c = minC; c <= maxC; c++) if (mapData.grid[tr]?.[c] === 1 || mapData.grid[tr]?.[c] === 4) { local.y = (tr + 1) * ts + R; local.vy = 0; }
+  }
+
+  if (local.swingTimer > 0) local.swingTimer -= dt;
+}
+
+setInterval(() => {
+  if (!myId) return;
+  socket.emit('moveState', { left: keys.left, right: keys.right, aimAngle: getAimAngle() });
+}, 33);
+
+// Отрисовка мира в стиле туториала DDNet
+function drawBackground() {
+  const g = ctx.createLinearGradient(0, 0, 0, canvas.height);
+  g.addColorStop(0, '#4f9be8');
+  g.addColorStop(1, '#b8e2ff');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Дальние горы (параллакс)
+  ctx.fillStyle = '#6da6d9';
+  for (let i = -1; i < 8; i++) {
+    const mx = i * 340 - (cam.x * 0.15) % 340;
+    ctx.beginPath();
+    ctx.moveTo(mx, canvas.height);
+    ctx.lineTo(mx + 170, canvas.height - 260);
+    ctx.lineTo(mx + 340, canvas.height);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#5c9c72';
+  for (let i = -1; i < 8; i++) {
+    const hx = i * 280 - (cam.x * 0.3) % 280;
+    ctx.beginPath();
+    ctx.arc(hx + 140, canvas.height + 40, 190, Math.PI, 0);
+    ctx.fill();
+  }
+}
+
+function drawMap() {
+  if (!mapData) return;
+  const ts = mapData.tileSize;
+  const c0 = Math.max(0, Math.floor(cam.x / ts) - 1);
+  const c1 = Math.min(mapData.cols - 1, Math.ceil((cam.x + canvas.width) / ts) + 1);
+  const r0 = Math.max(0, Math.floor(cam.y / ts) - 1);
+  const r1 = Math.min(mapData.rows - 1, Math.ceil((cam.y + canvas.height) / ts) + 1);
+
+  for (let r = r0; r <= r1; r++) {
+    for (let c = c0; c <= c1; c++) {
+      const t = mapData.grid[r][c];
+      if (!t) continue;
+      const x = c * ts, y = r * ts;
+      if (t === 1) {
+        // Земля + камушки
+        ctx.fillStyle = '#7c5333';
+        ctx.fillRect(x, y, ts, ts);
+        ctx.fillStyle = '#5e3d24';
+        ctx.fillRect(x + 6, y + 14, 7, 5);
+        ctx.fillRect(x + 24, y + 25, 8, 6);
+        // Зелёная трава сверху если над тайлом пусто
+        if (r > 0 && mapData.grid[r - 1][c] === 0) {
+          ctx.fillStyle = '#4caf50';
+          ctx.fillRect(x, y, ts, 10);
+          ctx.fillStyle = '#81c784';
+          ctx.fillRect(x, y, ts, 4);
+          // Декоративные травинки и цветочки
+          ctx.fillStyle = '#388e3c';
+          ctx.fillRect(x + 6, y - 4, 3, 4);
+          ctx.fillRect(x + 26, y - 5, 3, 5);
+          if ((c + r) % 4 === 0) {
+            ctx.fillStyle = '#ffeb3b';
+            ctx.fillRect(x + 16, y - 6, 4, 4);
+          }
+        }
+      } else if (t === 2) {
+        // Freeze (ледяные кристаллы)
+        ctx.fillStyle = 'rgba(41,182,246,0.45)';
+        ctx.fillRect(x, y, ts, ts);
+        ctx.strokeStyle = '#b3e5fc';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x + 2, y + 2, ts - 4, ts - 4);
+        ctx.beginPath();
+        ctx.moveTo(x + 6, y + ts - 4); ctx.lineTo(x + 14, y + 8); ctx.lineTo(x + 22, y + ts - 4);
+        ctx.lineTo(x + 30, y + 10); ctx.lineTo(x + 36, y + ts - 4);
+        ctx.stroke();
+      } else if (t === 3) {
+        ctx.fillStyle = 'rgba(255,152,0,0.45)';
+        ctx.fillRect(x, y, ts, ts);
+      } else if (t === 4) {
+        // Нехукаемый металл
+        ctx.fillStyle = '#455a64';
+        ctx.fillRect(x, y, ts, ts);
+        ctx.strokeStyle = '#90a4ae';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x + 2, y + 2, ts - 4, ts - 4);
+        ctx.beginPath(); ctx.moveTo(x + 4, y + 4); ctx.lineTo(x + ts - 4, y + ts - 4); ctx.stroke();
+      } else if (t === 5) {
+        // Финиш клетчатый
+        ctx.fillStyle = (r + c) % 2 === 0 ? '#ffffff' : '#111111';
+        ctx.fillRect(x, y, ts, ts);
+      }
+    }
+  }
+
+  // Деревянные указатели
+  ctx.font = 'bold 12px sans-serif';
+  ctx.textAlign = 'center';
+  for (const s of (mapData.signs || [])) {
+    ctx.fillStyle = '#5d4037';
+    ctx.fillRect(s.x - 3, s.y - 26, 6, 26);
+    ctx.fillStyle = '#8d6e63';
+    ctx.fillRect(s.x - 46, s.y - 44, 92, 20);
+    ctx.fillStyle = '#fff';
+    ctx.fillText(s.text, s.x, s.y - 30);
+  }
+}
+
+function getCustomImg(url) {
+  if (!url) return null;
+  if (!skinImages[url]) {
+    const im = new Image();
+    im.src = url;
+    skinImages[url] = im;
+  }
+  return skinImages[url].complete ? skinImages[url] : null;
+}
+
+function drawPlayer(p, rx, ry, walkPhase, swingTimer) {
+  const ang = p.id === myId ? getAimAngle() : (p.aimAngle || 0);
+  const facing = Math.cos(ang) >= 0 ? 1 : -1;
+
+  // Крюк-кошка (цепь + наконечник)
+  if (p.hook && p.hook.state !== 'idle') {
+    ctx.strokeStyle = '#cfd8dc';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(rx, ry);
+    ctx.lineTo(p.hook.x, p.hook.y);
+    ctx.stroke();
+    ctx.fillStyle = '#ffb300';
+    ctx.beginPath();
+    ctx.arc(p.hook.x, p.hook.y, 6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Оружие за спиной/в руке (увеличенный молот и пистолет в стиле DDNet)
+  ctx.save();
+  ctx.translate(rx, ry);
+  const swingAdd = swingTimer > 0 ? Math.sin((1 - swingTimer / 0.22) * Math.PI) * 1.4 * facing : 0;
+  ctx.rotate(ang + swingAdd);
+  if (facing < 0) ctx.scale(1, -1);
+
+  if (p.weapon === 'hammer') {
+    // Крупный молот DDNet
+    ctx.fillStyle = '#8d6e63';
+    ctx.strokeStyle = '#261815';
+    ctx.lineWidth = 2.5;
+    ctx.fillRect(10, -4, 34, 8);
+    ctx.strokeRect(10, -4, 34, 8);
+    // Ударная головка молота
+    ctx.fillStyle = '#e53935';
+    ctx.beginPath();
+    ctx.roundRect(36, -18, 18, 36, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#b0bec5';
+    ctx.fillRect(36, -18, 18, 6);
+    ctx.fillRect(36, 12, 18, 6);
+  } else {
+    // Крупный пистолет DDNet
+    ctx.fillStyle = '#37474f';
+    ctx.strokeStyle = '#101820';
+    ctx.lineWidth = 2.5;
+    // Рукоять
+    ctx.beginPath();
+    ctx.roundRect(12, 0, 12, 17, 3);
+    ctx.fill();
+    ctx.stroke();
+    // Ствол и затвор
+    ctx.fillStyle = '#5c9ded';
+    ctx.beginPath();
+    ctx.roundRect(12, -10, 32, 14, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#263238';
+    ctx.fillRect(38, -8, 8, 9);
+  }
+  ctx.restore();
+
+  const customImg = getCustomImg(p.skin?.customDataUrl);
+  const step = Math.sin(walkPhase) * 6;
+
+  if (customImg) {
+    // Отрисовка загруженного PNG скина стандарта Teeworlds (256x128)
+    ctx.drawImage(customImg, 192, 32, 64, 32, rx - 22 + step, ry + 8, 26, 14);
+    ctx.drawImage(customImg, 0, 0, 96, 96, rx - 24, ry - 24, 48, 48);
+    ctx.drawImage(customImg, 192, 32, 64, 32, rx - 10 - step, ry + 9, 26, 14);
+    const eyeCol = (p.emote === 'angry') ? 128 : (p.emote === 'happy' ? 96 : (p.emote === 'surprise' ? 192 : 64));
+    ctx.drawImage(customImg, eyeCol, 96, 32, 32, rx + facing * 6 - 10, ry - 10, 20, 20);
+  } else {
+    const bCol = p.skin?.bodyColor || '#56c242';
+    const fCol = p.skin?.feetColor || '#3a8c2a';
+
+    // Задняя ножка
+    ctx.fillStyle = fCol;
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.ellipse(rx - 5 - step, ry + 15, 10, 6, 0, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+
+    // Тело Ти с тенью и бликом
+    ctx.fillStyle = bCol;
+    ctx.beginPath();
+    ctx.arc(rx, ry, 18, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+
+    ctx.fillStyle = 'rgba(255,255,255,0.28)';
+    ctx.beginPath();
+    ctx.ellipse(rx - 5, ry - 7, 8, 5, -0.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Передняя ножка
+    ctx.fillStyle = fCol;
+    ctx.beginPath();
+    ctx.ellipse(rx + 5 + step, ry + 16, 10, 6, 0, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+
+    // Глаза и эмоции
+    const ex = rx + facing * 6;
+    const ey = ry - 3;
+    const emo = p.emote || p.skin?.eyes || 'normal';
+    ctx.fillStyle = '#fff';
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 2;
+
+    if (emo === 'love') {
+      ctx.fillStyle = '#ff1744';
+      ctx.font = 'bold 14px sans-serif';
+      ctx.fillText('❤', ex - 4, ey + 4);
+      ctx.fillText('❤', ex + 6, ey + 4);
+    } else {
+      ctx.beginPath(); ctx.ellipse(ex - 4, ey, 4.2, 5.5, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(ex + 5, ey, 4.2, 5.5, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#111';
+      ctx.beginPath(); ctx.arc(ex - 4 + facing * 1.5, ey, 2.1, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(ex + 5 + facing * 1.5, ey, 2.1, 0, Math.PI * 2); ctx.fill();
+      if (emo === 'angry') {
+        ctx.beginPath(); ctx.moveTo(ex - 9, ey - 7); ctx.lineTo(ex + 1, ey - 3); ctx.lineTo(ex + 10, ey - 7); ctx.stroke();
+      } else if (emo === 'happy') {
+        ctx.fillStyle = bCol;
+        ctx.fillRect(ex - 9, ey + 1, 20, 6);
+      }
+    }
+  }
+
+  // Ледяной куб при заморозке
+  if (p.freezeTimer > 0) {
+    ctx.fillStyle = 'rgba(129,212,250,0.55)';
+    ctx.strokeStyle = '#e1f5fe';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.roundRect(rx - 22, ry - 22, 44, 44, 8);
+    ctx.fill(); ctx.stroke();
+  }
+
+  // Никнейм над головой
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 12px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(p.name, rx, ry - 28);
+}
+
+let lastTime = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  lastTime = now;
+
+  stepLocal(dt);
+
+  cam.x += (local.x - canvas.width / 2 - cam.x) * 0.18;
+  cam.y += (local.y - canvas.height / 2 - cam.y) * 0.18;
+
+  drawBackground();
+  ctx.save();
+  ctx.translate(-cam.x, -cam.y);
+
+  drawMap();
+
+  // Пули пистолета
+  for (const b of bullets) {
+    ctx.fillStyle = '#ffca28';
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Игроки
+  for (const id in players) {
+    const p = players[id];
+    if (id === myId) {
+      drawPlayer(p, local.x, local.y, local.walkPhase, local.swingTimer);
+    } else {
+      const rp = renderPlayers[id] || { x: p.x, y: p.y, walkPhase: 0, swingTimer: 0 };
+      const dx = p.x - rp.x;
+      rp.x += dx * 0.35;
+      rp.y += (p.y - rp.y) * 0.35;
+      if (Math.abs(dx) > 0.4) rp.walkPhase += dt * 14;
+      if (rp.swingTimer > 0) rp.swingTimer -= dt;
+      renderPlayers[id] = rp;
+      drawPlayer(p, rp.x, rp.y, rp.walkPhase, rp.swingTimer);
+    }
+  }
+
+  // Эффекты частиц
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const pt = particles[i];
+    pt.life -= dt;
+    if (pt.life <= 0) { particles.splice(i, 1); continue; }
+    const alpha = pt.life / pt.max;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    if (pt.ring) {
+      pt.r += 110 * dt;
+      ctx.strokeStyle = pt.col;
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2); ctx.stroke();
+    } else {
+      pt.x += pt.vx * dt; pt.y += pt.vy * dt;
+      ctx.fillStyle = pt.col;
+      ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  ctx.restore();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
